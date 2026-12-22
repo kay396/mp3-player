@@ -126,6 +126,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 .side button{border:0;background:none;text-align:left;padding:2px 7px;font-size:10.5px;color:#2f3134;display:flex;gap:4px;align-items:center}
 .side button.on{background:linear-gradient(#97abc6,#7a91b0);color:#fff;font-weight:700}
 .side button:disabled{color:#a3a7ab;cursor:default}
+.side .bk{margin-top:auto;padding:4px 5px 0;display:flex;flex-direction:column;gap:3px}
+.side .bk .pill{border:1px solid #9a9ea3;background:linear-gradient(#fff,#dfe2e5);justify-content:center;height:18px;font-size:9px;font-weight:700;padding:0 4px;color:#2f3134}
+.side .bk .pill:active{background:linear-gradient(#cfd5dc,#eef0f2)}
 .list{flex:1;display:flex;flex-direction:column;background:#fff;min-width:0}
 .lh,.row{display:grid;grid-template-columns:18px minmax(0,1.4fr) 30px minmax(0,1fr) minmax(0,1fr);align-items:center;gap:4px;padding:0 6px}
 .lh{height:16px;flex:none;background:linear-gradient(#fbfbfc,#e3e6e9);border-bottom:1px solid #b3b7bc;font-size:9.5px;font-weight:700;color:#55585c}
@@ -151,7 +154,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <div class="fld" id="q" data-f="q" data-ph="Search"></div>
   </div>
   <div class="main">
-    <nav class="side"><b>LIBRARY</b><button type="button" data-v="lib" class="on">♪ Music</button><b>DEVICES</b><button type="button" data-v="ipod" id="sideIpod" disabled>▭ iPod</button></nav>
+    <nav class="side"><b>LIBRARY</b><button type="button" data-v="lib" class="on">♪ Music</button><b>DEVICES</b><button type="button" data-v="ipod" id="sideIpod" disabled>▭ iPod</button><div class="bk"><button type="button" class="pill" id="bkSave">Back Up</button><label class="pill" id="bkLoad">Restore<input type="file" id="bkIn" hidden></label></div></nav>
     <section class="list">
       <div class="lh"><span><input type="checkbox" id="all"></span><span>Name</span><span>Time</span><span>Artist</span><span>Album</span></div>
       <div class="rows" id="rows"></div>
@@ -426,7 +429,8 @@ function renderPC(){
 const PLAY='<svg viewBox="0 0 10 10"><path d="M2 0l8 5-8 5z"/></svg>',PAUSE='<svg viewBox="0 0 10 10"><path d="M1 0h3v10H1zM6 0h3v10H6z"/></svg>';
 function renderLcd(){
   const lcd=$('lcd2'),s=byId(P.id);
-  if(S.sync)lcd.innerHTML=`<b>Updating iPod</b><small>Copying “${esc(S.sync.t)}” (${S.sync.i+1} of ${S.sync.n})</small><div class="pb"><i style="width:${S.sync.i/S.sync.n*100}%"></i></div>`;
+  if(S.msg)lcd.innerHTML=`<b>${esc(S.msg.b)}</b><small>${esc(S.msg.s)}</small>`;
+  else if(S.sync)lcd.innerHTML=`<b>Updating iPod</b><small>Copying “${esc(S.sync.t)}” (${S.sync.i+1} of ${S.sync.n})</small><div class="pb"><i style="width:${S.sync.i/S.sync.n*100}%"></i></div>`;
   else if(s){const d=pa.duration||s.dur||0,t=pa.currentTime||0;lcd.innerHTML=`<b>${esc(s.title)}</b><small>${esc(s.artist||'Unknown Artist')}</small><div class="pt"><span>${fmt(t)}</span><div class="pb"><i style="width:${d?t/d*100:0}%"></i></div><span>-${fmt(d-t)}</span></div>`}
   else if(S.conn)lcd.innerHTML=`<b>iPod Connected</b><small>${S.ipod.length} on iPod · ${S.songs.length} in Library</small>`;
   else lcd.innerHTML=`<b>Jukebox</b><small>${S.songs.length} songs · No iPod connected</small>`;
@@ -441,6 +445,42 @@ $('pNext').addEventListener('click',()=>{ac();snd.press();pcStep(1)});
 ['timeupdate','loadedmetadata'].forEach(ev=>pa.addEventListener(ev,()=>renderLcd()));
 pa.addEventListener('ended',()=>{const l=shown(),i=l.findIndex(s=>s.id===P.id);if(i>=0&&i<l.length-1)pcPlay(l[i+1].id);else renderPC()});
 au.addEventListener('play',()=>pa.pause());
+
+/* ---------- backup & restore (one .plbk file: header + song files) ---------- */
+function flash(b,sub,ms=3500){S.msg={b,s:sub};renderLcd();clearTimeout(flash.t);if(ms)flash.t=setTimeout(()=>{S.msg=null;renderLcd()},ms)}
+async function backup(){
+  if(!S.songs.length){flash('Nothing to Back Up','Add songs first');return}
+  flash('Backing Up…',S.songs.length+' songs',0);
+  const meta=S.songs.map(s=>({id:s.id,title:s.title,artist:s.artist,album:s.album,dur:s.dur,added:s.added,type:s.blob?.type||'audio/mpeg',name:s.blob?.name||'',size:s.blob?.size||0}));
+  const head=new TextEncoder().encode(JSON.stringify({v:1,songs:meta,ipod:S.ipod,set:S.set})),len=new Uint8Array(4);
+  new DataView(len.buffer).setUint32(0,head.length);
+  const blob=new Blob([new TextEncoder().encode('PLBK1'),len,head,...S.songs.map(s=>s.blob||new Blob())],{type:'application/octet-stream'});
+  const d=new Date(),p=n=>String(n).padStart(2,'0'),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=`Playlist-backup-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}.plbk`;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  flash('Backup Saved',`${S.songs.length} songs · ${(blob.size/1048576).toFixed(1)} MB`);snd.done();
+}
+async function restore(file){
+  flash('Restoring…','',0);
+  try{
+    if(await file.slice(0,5).text()!=='PLBK1')throw 0;
+    const n=new DataView(await file.slice(5,9).arrayBuffer()).getUint32(0),h=JSON.parse(await file.slice(9,9+n).text());
+    let off=9+n,added=0;
+    for(const m of h.songs||[]){
+      const part=file.slice(off,off+m.size,m.type);off+=m.size;
+      if(byId(m.id))continue;
+      const s={id:m.id,title:m.title||'Untitled',artist:m.artist||'',album:m.album||'',dur:m.dur||0,added:m.added||Date.now(),blob:new File([part],m.name||((m.title||'song')+'.mp3'),{type:m.type})};
+      S.songs.push(s);await tx('songs','readwrite',st=>st.put(s));added++;
+    }
+    for(const id of h.ipod||[])if(byId(id)&&!S.ipod.includes(id))S.ipod.push(id);
+    if(h.set){Object.assign(S.set,h.set);ip.classList.toggle('black',!!S.set.black)}
+    saveKV();S.songs.sort((a,b)=>a.added-b.added);renderPC();$('lb').dataset.k='';renderIP();
+    flash('Restore Complete',added?added+(added===1?' song added':' songs added'):'All songs were already here');snd.done();
+  }catch(e){flash('Can’t Restore','Choose a Playlist backup (.plbk)')}
+}
+$('bkSave').addEventListener('click',()=>{ac();snd.press();backup()});
+$('bkLoad').addEventListener('pointerdown',()=>{ac();snd.press()});
+$('bkIn').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)restore(f)});
 
 /* ---------- typing (on-screen keyboard, 2-set Hangul) ---------- */
 const CHO='ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ',JUNG='ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ',JONG=['','ㄱ','ㄲ','ㄳ','ㄴ','ㄵ','ㄶ','ㄷ','ㄹ','ㄺ','ㄻ','ㄼ','ㄽ','ㄾ','ㄿ','ㅀ','ㅁ','ㅂ','ㅄ','ㅅ','ㅆ','ㅇ','ㅈ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
