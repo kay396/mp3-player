@@ -1,4 +1,4 @@
-# Playlist·.
+# Playlist
 
 Y2K-style desk with a clear acrylic computer and a click-wheel MP3 player.
 Add your own MP3 files on the computer, plug the cable in, send songs over and play them on the player.

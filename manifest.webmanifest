@@ -1,6 +1,6 @@
 {
-  "name": "Playlist·.",
-  "short_name": "Playlist·.",
+  "name": "Playlist",
+  "short_name": "Playlist",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
